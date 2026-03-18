@@ -4,15 +4,21 @@ use std::{error::Error, mem::offset_of};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct MiscData {
+pub struct Transform {
+    pub position: Vec3,
+    pub scale: Vec3,
+}
+
+pub struct Camera {
     pub transform: Transform,
+    pub yaw: f32,
+    pub pitch: f32,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct Transform {
-    pub position: Vec3,
-    pub scale: Vec3,
+pub struct MiscData {
+    pub transform: Transform,
 }
 
 #[repr(C)]
@@ -30,8 +36,7 @@ struct IndexTriangle {
 }
 
 pub struct Video {
-    yaw: f32,
-    pitch: f32,
+    pub camera: Camera,
     draw_queue: Vec<MiscData>,
     frame_index: usize,
     vertex_buffer: Buffer,
@@ -41,6 +46,25 @@ pub struct Video {
     pipeline: GraphicsPipeline,
     gpu: Device,
     window: Window,
+}
+
+impl Camera {
+    pub fn forward(&self) -> Vec3 {
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+
+        vec3(cp * sy, cp * cy, sp)
+    }
+
+    pub fn right(&self) -> Vec3 {
+        let (sy, cy) = self.yaw.sin_cos();
+
+        vec3(cy, -sy, 0.0)
+    }
+
+    pub fn up(&self) -> Vec3 {
+        self.right().cross(self.forward())
+    }
 }
 
 impl Video {
@@ -123,8 +147,14 @@ impl Video {
         let (vertex_buffer, index_buffer, misc_buffer) = Video::create_buffers(&gpu)?;
 
         Ok(Video {
-            yaw: 0.0,
-            pitch: 0.0,
+            camera: Camera {
+                transform: Transform {
+                    position: Vec3::ZERO,
+                    scale: Vec3::ONE,
+                },
+                yaw: 0.0,
+                pitch: 0.0,
+            },
             draw_queue: Vec::new(),
             frame_index: 0,
             vertex_buffer,
@@ -268,15 +298,17 @@ impl Video {
 
         self.gpu.end_copy_pass(cp);
 
-        let (sy, cy) = self.yaw.sin_cos();
-        let (sp, cp) = self.pitch.sin_cos();
+        let right = self.camera.right();
+        let up = self.camera.up();
+        let forward = self.camera.forward();
 
-        let right = vec4(cy, -sy, 0.0, 0.0);
-        let up = vec4(-sp * sy, -sp * cy, cp, 0.0);
-        let forward = vec4(cp * sy, cp * cy, sp, 0.0);
+        let right = vec4(right.x, right.y, right.z, 0.0);
+        let up = vec4(up.x, up.y, up.z, 0.0);
+        let forward = vec4(forward.x, forward.y, forward.z, 0.0);
 
-        // turns world space into view space
-        // the convention I'm using is
+        // turns view space into world space
+        // when inverted, it turns world space into view space
+        // the convention I'm using for view space is
         // -1 to 1
         // +x is right
         // +y is up
@@ -285,7 +317,12 @@ impl Video {
             x_axis: right,
             y_axis: up,
             z_axis: forward,
-            w_axis: vec4(0.0, 0.0, 0.0, 1.0),
+            w_axis: vec4(
+                self.camera.transform.position.x,
+                self.camera.transform.position.y,
+                self.camera.transform.position.z,
+                1.0,
+            ),
         };
 
         // turns view space into clip space
@@ -333,15 +370,6 @@ impl Video {
 
     pub fn draw(&mut self, data: MiscData) {
         self.draw_queue.push(data);
-    }
-
-    pub fn get_camera(&self) -> (f32, f32) {
-        (self.yaw, self.pitch)
-    }
-
-    pub fn set_camera(&mut self, yaw: f32, pitch: f32) {
-        self.yaw = yaw;
-        self.pitch = pitch;
     }
 
     pub fn get_window(&self) -> &Window {

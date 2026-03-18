@@ -1,9 +1,6 @@
 mod video;
 
-use std::{
-    collections::{HashMap, HashSet},
-    f32::consts::PI,
-};
+use std::{collections::HashSet, f32::consts::PI};
 
 use glam::vec3;
 use sdl3::{event::Event, keyboard::Keycode};
@@ -27,10 +24,6 @@ fn main() {
     let mut held_keys: HashSet<Keycode> = HashSet::new();
 
     'running: loop {
-        let mut velocity = 0.0;
-        let mut yaw_velocity = 0.0;
-        let mut pitch_velocity = 0.0;
-
         for event in event_pump.poll_iter() {
             match event {
                 Event::Quit { .. }
@@ -53,21 +46,43 @@ fn main() {
                 }
                 Event::MouseMotion { xrel, yrel, .. } => {
                     let height = video.get_window().size_in_pixels().1 as f32;
-                    yaw_velocity = xrel / height * PI / 2.0;
-                    pitch_velocity = -yrel / height * PI / 2.0;
+                    video.camera.yaw += xrel / height * PI / 2.0;
+                    video.camera.pitch -= yrel / height * PI / 2.0;
                 }
                 _ => {}
             }
         }
 
-        if held_keys.contains(&Keycode::A) {
-            velocity -= 0.1;
-        }
-        if held_keys.contains(&Keycode::D) {
-            velocity += 0.1;
+        let mut velocity = 0.0;
+        let mut speed = 0.1;
+        if held_keys.contains(&Keycode::LShift) {
+            speed *= 2.0;
         }
 
-        moving_square.transform.position.x += velocity;
+        if held_keys.contains(&Keycode::W) {
+            velocity += speed;
+        }
+        if held_keys.contains(&Keycode::S) {
+            velocity -= speed;
+        }
+
+        video.camera.transform.position += video.camera.forward() * velocity;
+
+        let mut velocity = 0.0;
+
+        if held_keys.contains(&Keycode::D) {
+            velocity += speed;
+        }
+        if held_keys.contains(&Keycode::A) {
+            velocity -= speed;
+        }
+
+        video.camera.transform.position += video.camera.right() * velocity;
+
+        if held_keys.contains(&Keycode::Space) {
+            video.camera.transform.position.z += speed;
+        }
+
         if moving_square.transform.position.x > 7.5 {
             moving_square.transform.position.x -= 16.0;
         } else if moving_square.transform.position.x < -8.5 {
@@ -118,17 +133,15 @@ fn main() {
         });
 
         video.draw(moving_square);
+
+        moving_square.transform.position.x += 0.1;
         if moving_square.transform.position.x < -7.5 {
             let mut moving_square_shadow = moving_square;
             moving_square_shadow.transform.position.x += 16.0;
             video.draw(moving_square_shadow);
         }
 
-        let (yaw, pitch) = video.get_camera();
-        video.set_camera(
-            yaw + yaw_velocity,
-            (pitch + pitch_velocity).clamp(-PI / 2.0, PI / 2.0),
-        );
+        video.camera.pitch = video.camera.pitch.clamp(-PI / 2.0, PI / 2.0);
         video.render().unwrap();
     }
 }
