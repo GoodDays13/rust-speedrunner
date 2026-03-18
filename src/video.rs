@@ -1,0 +1,380 @@
+use glam::{Mat4, Vec3, vec3, vec4};
+use sdl3::{gpu::*, video::Window};
+use std::{error::Error, mem::offset_of};
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MiscData {
+    pub transform: Transform,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Transform {
+    pub position: Vec3,
+    pub scale: Vec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Vertex {
+    position: Vec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct IndexTriangle {
+    a: u32,
+    b: u32,
+    c: u32,
+}
+
+pub struct Video {
+    yaw: f32,
+    pitch: f32,
+    draw_queue: Vec<MiscData>,
+    frame_index: usize,
+    vertex_buffer: Buffer,
+    index_buffer: Buffer,
+    misc_buffer: Buffer,
+    misc_transfer_buffers: Box<[TransferBuffer]>,
+    pipeline: GraphicsPipeline,
+    gpu: Device,
+    window: Window,
+}
+
+impl Video {
+    pub fn new(subsystem: sdl3::VideoSubsystem) -> Result<Self, Box<dyn Error>> {
+        let window = subsystem.window("Hello, world", 1280, 720).build()?;
+        let gpu = Device::new(ShaderFormat::SPIRV, true)?.with_window(&window)?;
+
+        let shaders = Shaders::load(&gpu)?;
+
+        let pipeline = gpu
+            .create_graphics_pipeline()
+            .with_vertex_shader(&shaders.vertex)
+            .with_fragment_shader(&shaders.fragment)
+            .with_primitive_type(PrimitiveType::TriangleList)
+            .with_vertex_input_state(
+                VertexInputState::new()
+                    .with_vertex_buffer_descriptions(&[
+                        VertexBufferDescription::new()
+                            .with_slot(0)
+                            .with_pitch(size_of::<Vertex>() as u32)
+                            .with_input_rate(VertexInputRate::Vertex),
+                        VertexBufferDescription::new()
+                            .with_slot(1)
+                            .with_pitch(size_of::<MiscData>() as u32)
+                            .with_input_rate(VertexInputRate::Instance),
+                    ])
+                    .with_vertex_attributes(&[
+                        // static vertex buffer
+                        VertexAttribute::new()
+                            .with_location(0)
+                            .with_buffer_slot(0)
+                            .with_format(VertexElementFormat::Float3)
+                            .with_offset(0),
+                        // misc instance buffer
+                        VertexAttribute::new()
+                            .with_location(1)
+                            .with_buffer_slot(1)
+                            .with_format(VertexElementFormat::Float3)
+                            .with_offset(offset_of!(MiscData, transform.position) as u32),
+                        VertexAttribute::new()
+                            .with_location(2)
+                            .with_buffer_slot(1)
+                            .with_format(VertexElementFormat::Float3)
+                            .with_offset(offset_of!(MiscData, transform.scale) as u32),
+                    ]),
+            )
+            .with_target_info(
+                GraphicsPipelineTargetInfo::new().with_color_target_descriptions(&[
+                    ColorTargetDescription::new()
+                        .with_format(TextureFormat::B8g8r8a8Unorm)
+                        .with_blend_state(
+                            ColorTargetBlendState::new()
+                                .with_src_color_blendfactor(BlendFactor::SrcAlpha)
+                                .with_dst_color_blendfactor(BlendFactor::OneMinusSrcAlpha)
+                                .with_color_blend_op(BlendOp::Add)
+                                .with_src_alpha_blendfactor(BlendFactor::One)
+                                .with_dst_alpha_blendfactor(BlendFactor::OneMinusSrcAlpha)
+                                .with_alpha_blend_op(BlendOp::Add)
+                                .with_enable_blend(true),
+                        ),
+                ]),
+            )
+            .build()?;
+
+        let misc_transfer_buffers = Box::new([
+            gpu.create_transfer_buffer()
+                .with_usage(TransferBufferUsage::UPLOAD)
+                .with_size(1 << 20)
+                .build()?,
+            gpu.create_transfer_buffer()
+                .with_usage(TransferBufferUsage::UPLOAD)
+                .with_size(1 << 20)
+                .build()?,
+            gpu.create_transfer_buffer()
+                .with_usage(TransferBufferUsage::UPLOAD)
+                .with_size(1 << 20)
+                .build()?,
+        ]);
+
+        let (vertex_buffer, index_buffer, misc_buffer) = Video::create_buffers(&gpu)?;
+
+        Ok(Video {
+            yaw: 0.0,
+            pitch: 0.0,
+            draw_queue: Vec::new(),
+            frame_index: 0,
+            vertex_buffer,
+            index_buffer,
+            misc_buffer,
+            misc_transfer_buffers,
+            pipeline,
+            gpu,
+            window,
+        })
+    }
+
+    fn create_buffers(gpu: &Device) -> Result<(Buffer, Buffer, Buffer), sdl3::Error> {
+        let vertex_size = size_of::<Vertex>() as u32 * 8;
+        let index_size = size_of::<IndexTriangle>() as u32 * 2 * 6;
+
+        let vertex_buffer = gpu
+            .create_buffer()
+            .with_usage(BufferUsageFlags::VERTEX)
+            .with_size(vertex_size)
+            .build()?;
+
+        let index_buffer = gpu
+            .create_buffer()
+            .with_usage(BufferUsageFlags::INDEX)
+            .with_size(index_size)
+            .build()?;
+
+        let misc_buffer = gpu
+            .create_buffer()
+            .with_usage(BufferUsageFlags::VERTEX)
+            .with_size(1 << 20)
+            .build()?;
+
+        let vertex_transfer_buffer = gpu
+            .create_transfer_buffer()
+            .with_usage(TransferBufferUsage::UPLOAD)
+            .with_size(vertex_size)
+            .build()?;
+        let index_transfer_buffer = gpu
+            .create_transfer_buffer()
+            .with_usage(TransferBufferUsage::UPLOAD)
+            .with_size(index_size)
+            .build()?;
+
+        let mut map = vertex_transfer_buffer.map::<Vertex>(gpu, false);
+        let data = map.mem_mut();
+
+        data[0] = Vertex {
+            position: vec3(-0.5, -0.5, -0.5),
+        };
+        data[1] = Vertex {
+            position: vec3(0.5, -0.5, -0.5),
+        };
+        data[2] = Vertex {
+            position: vec3(-0.5, 0.5, -0.5),
+        };
+        data[3] = Vertex {
+            position: vec3(0.5, 0.5, -0.5),
+        };
+        data[4] = Vertex {
+            position: vec3(-0.5, -0.5, 0.5),
+        };
+        data[5] = Vertex {
+            position: vec3(0.5, -0.5, 0.5),
+        };
+        data[6] = Vertex {
+            position: vec3(-0.5, 0.5, 0.5),
+        };
+        data[7] = Vertex {
+            position: vec3(0.5, 0.5, 0.5),
+        };
+
+        map.unmap();
+
+        let mut map = index_transfer_buffer.map::<IndexTriangle>(gpu, false);
+        let data = map.mem_mut();
+        // bottom 0 1 2 3
+        data[0] = IndexTriangle { a: 0, b: 1, c: 2 };
+        data[1] = IndexTriangle { a: 1, b: 2, c: 3 };
+        // top 4 5 6 7
+        data[2] = IndexTriangle { a: 4, b: 5, c: 6 };
+        data[3] = IndexTriangle { a: 5, b: 6, c: 7 };
+        // front 0 1 4 5
+        data[4] = IndexTriangle { a: 0, b: 1, c: 4 };
+        data[5] = IndexTriangle { a: 1, b: 4, c: 5 };
+        // back 3 2 7 6
+        data[6] = IndexTriangle { a: 3, b: 2, c: 7 };
+        data[7] = IndexTriangle { a: 2, b: 7, c: 6 };
+        // left 2 0 6 4
+        data[8] = IndexTriangle { a: 2, b: 0, c: 6 };
+        data[9] = IndexTriangle { a: 0, b: 6, c: 4 };
+        // right 1 3 5 7
+        data[10] = IndexTriangle { a: 1, b: 3, c: 5 };
+        data[11] = IndexTriangle { a: 3, b: 5, c: 7 };
+
+        map.unmap();
+
+        let cmd = gpu.acquire_command_buffer()?;
+        let cp = gpu.begin_copy_pass(&cmd)?;
+        cp.upload_to_gpu_buffer(
+            TransferBufferLocation::new().with_transfer_buffer(&vertex_transfer_buffer),
+            BufferRegion::new()
+                .with_buffer(&vertex_buffer)
+                .with_size(vertex_size),
+            false,
+        );
+        cp.upload_to_gpu_buffer(
+            TransferBufferLocation::new().with_transfer_buffer(&index_transfer_buffer),
+            BufferRegion::new()
+                .with_buffer(&index_buffer)
+                .with_size(index_size),
+            false,
+        );
+        gpu.end_copy_pass(cp);
+        cmd.submit()?;
+
+        Ok((vertex_buffer, index_buffer, misc_buffer))
+    }
+
+    pub fn render(&mut self) -> Result<(), Box<dyn Error>> {
+        let mut cmd = self.gpu.acquire_command_buffer()?;
+        let i = self.frame_index % self.misc_transfer_buffers.len();
+        let misc_transfer_buffer = &self.misc_transfer_buffers[i];
+
+        let mut map = misc_transfer_buffer.map::<MiscData>(&self.gpu, false);
+        let data = map.mem_mut();
+
+        data[..self.draw_queue.len()].copy_from_slice(&self.draw_queue);
+
+        map.unmap();
+
+        let cp = self.gpu.begin_copy_pass(&cmd)?;
+        cp.upload_to_gpu_buffer(
+            TransferBufferLocation::new().with_transfer_buffer(misc_transfer_buffer),
+            BufferRegion::new()
+                .with_buffer(&self.misc_buffer)
+                .with_size(size_of::<MiscData>() as u32 * self.draw_queue.len() as u32),
+            false,
+        );
+
+        self.gpu.end_copy_pass(cp);
+
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+
+        let right = vec4(cy, -sy, 0.0, 0.0);
+        let up = vec4(-sp * sy, -sp * cy, cp, 0.0);
+        let forward = vec4(cp * sy, cp * cy, sp, 0.0);
+
+        // turns world space into view space
+        // the convention I'm using is
+        // -1 to 1
+        // +x is right
+        // +y is up
+        // +z is forward
+        let camera_matrix = Mat4 {
+            x_axis: right,
+            y_axis: up,
+            z_axis: forward,
+            w_axis: vec4(0.0, 0.0, 0.0, 1.0),
+        };
+
+        // turns view space into clip space
+        // account for aspect ratio here
+        let perspective_matrix = Mat4 {
+            x_axis: vec4(9.0 / 16.0, 0.0, 0.0, 0.0),
+            y_axis: vec4(0.0, 1.0, 0.0, 0.0),
+            z_axis: vec4(0.0, 0.0, 1.0, 1.0),
+            w_axis: vec4(0.0, 0.0, 0.0, 0.0),
+        };
+
+        cmd.push_vertex_uniform_data::<Mat4>(0, &(perspective_matrix * camera_matrix.inverse()));
+
+        let swapchain = cmd.wait_and_acquire_swapchain_texture(&self.window)?;
+        let color_targets = [ColorTargetInfo::default()
+            .with_texture(&swapchain)
+            .with_load_op(LoadOp::CLEAR)
+            .with_store_op(StoreOp::STORE)
+            .with_clear_color(sdl3::pixels::Color::BLACK)];
+
+        let render = self.gpu.begin_render_pass(&cmd, &color_targets, None)?;
+
+        render.bind_vertex_buffers(
+            0,
+            &[
+                BufferBinding::new().with_buffer(&self.vertex_buffer),
+                BufferBinding::new().with_buffer(&self.misc_buffer),
+            ],
+        );
+        render.bind_index_buffer(
+            &BufferBinding::new().with_buffer(&self.index_buffer),
+            IndexElementSize::_32BIT,
+        );
+        render.bind_graphics_pipeline(&self.pipeline);
+        render.draw_indexed_primitives(6 * 6, self.draw_queue.len() as u32, 0, 0, 0);
+
+        self.gpu.end_render_pass(render);
+
+        cmd.submit()?;
+
+        self.frame_index += 1;
+        self.draw_queue.clear();
+        Ok(())
+    }
+
+    pub fn draw(&mut self, data: MiscData) {
+        self.draw_queue.push(data);
+    }
+
+    pub fn get_camera(&self) -> (f32, f32) {
+        (self.yaw, self.pitch)
+    }
+
+    pub fn set_camera(&mut self, yaw: f32, pitch: f32) {
+        self.yaw = yaw;
+        self.pitch = pitch;
+    }
+
+    pub fn get_window(&self) -> &Window {
+        &self.window
+    }
+}
+
+struct Shaders {
+    vertex: Shader,
+    fragment: Shader,
+}
+
+impl Shaders {
+    fn load(gpu: &Device) -> Result<Self, sdl3::Error> {
+        let vertex = gpu
+            .create_shader()
+            .with_code(
+                ShaderFormat::SPIRV,
+                include_bytes!("../shaders/vertex.vert.spv"),
+                ShaderStage::Vertex,
+            )
+            .with_uniform_buffers(1)
+            .build()?;
+
+        let fragment = gpu
+            .create_shader()
+            .with_code(
+                ShaderFormat::SPIRV,
+                include_bytes!("../shaders/fragment.frag.spv"),
+                ShaderStage::Fragment,
+            )
+            .build()?;
+
+        Ok(Shaders { vertex, fragment })
+    }
+}

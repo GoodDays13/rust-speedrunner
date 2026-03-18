@@ -1,0 +1,134 @@
+mod video;
+
+use std::{
+    collections::{HashMap, HashSet},
+    f32::consts::PI,
+};
+
+use glam::vec3;
+use sdl3::{event::Event, keyboard::Keycode};
+
+use crate::video::{MiscData, Transform, Video};
+
+fn main() {
+    let sdl = sdl3::init().unwrap();
+    let mut video = Video::new(sdl.video().unwrap()).unwrap();
+    let mut event_pump = sdl.event_pump().unwrap();
+    let mouse = sdl.mouse();
+    mouse.set_relative_mouse_mode(video.get_window(), true);
+
+    let mut moving_square = MiscData {
+        transform: Transform {
+            position: vec3(-9.0, 3.0, -10.0),
+            scale: vec3(1.0, 1.0, 1.0),
+        },
+    };
+
+    let mut held_keys: HashSet<Keycode> = HashSet::new();
+
+    'running: loop {
+        let mut velocity = 0.0;
+        let mut yaw_velocity = 0.0;
+        let mut pitch_velocity = 0.0;
+
+        for event in event_pump.poll_iter() {
+            match event {
+                Event::Quit { .. }
+                | Event::KeyDown {
+                    keycode: Some(Keycode::Escape),
+                    ..
+                } => break 'running,
+                Event::KeyDown {
+                    keycode: Some(keycode),
+                    repeat: false,
+                    ..
+                } => {
+                    held_keys.insert(keycode);
+                }
+                Event::KeyUp {
+                    keycode: Some(keycode),
+                    ..
+                } => {
+                    held_keys.remove(&keycode);
+                }
+                Event::MouseMotion { xrel, yrel, .. } => {
+                    let height = video.get_window().size_in_pixels().1 as f32;
+                    yaw_velocity = xrel / height * PI / 2.0;
+                    pitch_velocity = -yrel / height * PI / 2.0;
+                }
+                _ => {}
+            }
+        }
+
+        if held_keys.contains(&Keycode::A) {
+            velocity -= 0.1;
+        }
+        if held_keys.contains(&Keycode::D) {
+            velocity += 0.1;
+        }
+
+        moving_square.transform.position.x += velocity;
+        if moving_square.transform.position.x > 7.5 {
+            moving_square.transform.position.x -= 16.0;
+        } else if moving_square.transform.position.x < -8.5 {
+            moving_square.transform.position.x += 16.0;
+        }
+
+        video.draw(MiscData {
+            transform: Transform {
+                position: vec3(3.0, 0.0, -10.0),
+                scale: vec3(1.0, 1.0, 1.0),
+            },
+        });
+        video.draw(MiscData {
+            transform: Transform {
+                position: vec3(-3.0, 0.0, -10.0),
+                scale: vec3(1.0, 1.0, 1.0),
+            },
+        });
+        video.draw(MiscData {
+            transform: Transform {
+                position: vec3(0.0, 0.0, 5.0),
+                scale: vec3(1.0, 1.0, 1.0),
+            },
+        });
+        video.draw(MiscData {
+            transform: Transform {
+                position: vec3(10.0, 10.0, 0.0),
+                scale: vec3(1.0, 1.0, 1.0),
+            },
+        });
+        video.draw(MiscData {
+            transform: Transform {
+                position: vec3(-10.0, 0.0, 0.0),
+                scale: vec3(1.0, 1.0, 1.0),
+            },
+        });
+        video.draw(MiscData {
+            transform: Transform {
+                position: vec3(0.0, 10.0, 0.0),
+                scale: vec3(1.0, 1.0, 1.0),
+            },
+        });
+        video.draw(MiscData {
+            transform: Transform {
+                position: vec3(0.0, -10.0, 0.0),
+                scale: vec3(1.0, 1.0, 1.0),
+            },
+        });
+
+        video.draw(moving_square);
+        if moving_square.transform.position.x < -7.5 {
+            let mut moving_square_shadow = moving_square;
+            moving_square_shadow.transform.position.x += 16.0;
+            video.draw(moving_square_shadow);
+        }
+
+        let (yaw, pitch) = video.get_camera();
+        video.set_camera(
+            yaw + yaw_velocity,
+            (pitch + pitch_velocity).clamp(-PI / 2.0, PI / 2.0),
+        );
+        video.render().unwrap();
+    }
+}
