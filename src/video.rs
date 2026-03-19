@@ -302,25 +302,20 @@ impl Video {
         let up = self.camera.up();
         let forward = self.camera.forward();
 
-        let right = vec4(right.x, right.y, right.z, 0.0);
-        let up = vec4(up.x, up.y, up.z, 0.0);
-        let forward = vec4(forward.x, forward.y, forward.z, 0.0);
-
-        // turns view space into world space
-        // when inverted, it turns world space into view space
-        // the convention I'm using for view space is
+        // turns world space into view space
+        // the convention I'm using is
         // -1 to 1
         // +x is right
         // +y is up
         // +z is forward
         let camera_matrix = Mat4 {
-            x_axis: right,
-            y_axis: up,
-            z_axis: forward,
+            x_axis: vec4(right.x, up.x, forward.x, 0.0),
+            y_axis: vec4(right.y, up.y, forward.y, 0.0),
+            z_axis: vec4(right.z, up.z, forward.z, 0.0),
             w_axis: vec4(
-                self.camera.transform.position.x,
-                self.camera.transform.position.y,
-                self.camera.transform.position.z,
+                -self.camera.transform.position.dot(right),
+                -self.camera.transform.position.dot(up),
+                -self.camera.transform.position.dot(forward),
                 1.0,
             ),
         };
@@ -334,7 +329,7 @@ impl Video {
             w_axis: vec4(0.0, 0.0, 0.0, 0.0),
         };
 
-        cmd.push_vertex_uniform_data::<Mat4>(0, &(perspective_matrix * camera_matrix.inverse()));
+        cmd.push_vertex_uniform_data::<Mat4>(0, &(perspective_matrix * camera_matrix));
 
         let swapchain = cmd.wait_and_acquire_swapchain_texture(&self.window)?;
         let color_targets = [ColorTargetInfo::default()
