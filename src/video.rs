@@ -13,6 +13,7 @@ pub struct Camera {
     pub transform: Transform,
     pub yaw: f32,
     pub pitch: f32,
+    pub fov: f32,
 }
 
 #[repr(C)]
@@ -154,6 +155,7 @@ impl Video {
                 },
                 yaw: 0.0,
                 pitch: 0.0,
+                fov: 90.0,
             },
             draw_queue: Vec::new(),
             frame_index: 0,
@@ -320,11 +322,13 @@ impl Video {
             ),
         };
 
+        let fov_multiplier = 1.0 / (self.camera.fov.to_radians() / 2.0).tan();
+
         // turns view space into clip space
         // account for aspect ratio here
         let perspective_matrix = Mat4 {
-            x_axis: vec4(9.0 / 16.0, 0.0, 0.0, 0.0),
-            y_axis: vec4(0.0, 1.0, 0.0, 0.0),
+            x_axis: vec4(fov_multiplier * 9.0 / 16.0, 0.0, 0.0, 0.0),
+            y_axis: vec4(0.0, fov_multiplier, 0.0, 0.0),
             z_axis: vec4(0.0, 0.0, 1.0, 1.0),
             w_axis: vec4(0.0, 0.0, 0.0, 0.0),
         };

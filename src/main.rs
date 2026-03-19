@@ -2,7 +2,7 @@ mod video;
 
 use std::{collections::HashSet, f32::consts::PI};
 
-use glam::vec3;
+use glam::{Vec3, vec3};
 use sdl3::{event::Event, keyboard::Keycode};
 
 use crate::video::{MiscData, Transform, Video};
@@ -23,14 +23,24 @@ fn main() {
 
     let mut held_keys: HashSet<Keycode> = HashSet::new();
 
+    let mut last_frame_time = sdl3::timer::ticks();
+
     'running: loop {
+        let now = sdl3::timer::ticks();
+        let delta_time = now - last_frame_time;
+        last_frame_time = now;
+        let delta_time = delta_time as f32 / 1000.0;
+
         for event in event_pump.poll_iter() {
             match event {
-                Event::Quit { .. }
-                | Event::KeyDown {
+                Event::Quit { .. } => break 'running,
+                Event::KeyDown {
                     keycode: Some(Keycode::Escape),
                     ..
-                } => break 'running,
+                } => mouse.set_relative_mouse_mode(
+                    video.get_window(),
+                    !mouse.relative_mouse_mode(video.get_window()),
+                ),
                 Event::KeyDown {
                     keycode: Some(keycode),
                     repeat: false,
@@ -46,41 +56,48 @@ fn main() {
                 }
                 Event::MouseMotion { xrel, yrel, .. } => {
                     let height = video.get_window().size_in_pixels().1 as f32;
-                    video.camera.yaw += xrel / height * PI / 2.0;
-                    video.camera.pitch -= yrel / height * PI / 2.0;
+                    video.camera.yaw += xrel / height * video.camera.fov.to_radians();
+                    video.camera.pitch -= yrel / height * video.camera.fov.to_radians();
                 }
                 _ => {}
             }
         }
 
-        let mut velocity = 0.0;
-        let mut speed = 0.1;
+        let mut velocity = Vec3::ZERO;
+        let mut speed = 10.0;
         if held_keys.contains(&Keycode::LShift) {
             speed *= 2.0;
         }
 
         if held_keys.contains(&Keycode::W) {
-            velocity += speed;
+            velocity += speed * video.camera.forward();
         }
         if held_keys.contains(&Keycode::S) {
-            velocity -= speed;
+            velocity -= speed * video.camera.forward();
         }
-
-        video.camera.transform.position += video.camera.forward() * velocity;
-
-        let mut velocity = 0.0;
 
         if held_keys.contains(&Keycode::D) {
-            velocity += speed;
+            velocity += speed * video.camera.right();
         }
         if held_keys.contains(&Keycode::A) {
-            velocity -= speed;
+            velocity -= speed * video.camera.right();
         }
 
-        video.camera.transform.position += video.camera.right() * velocity;
-
         if held_keys.contains(&Keycode::Space) {
-            video.camera.transform.position.z += speed;
+            velocity.z += speed;
+        }
+
+        if held_keys.contains(&Keycode::LCtrl) {
+            velocity.z -= speed;
+        }
+
+        video.camera.transform.position += velocity * delta_time;
+
+        if held_keys.contains(&Keycode::Up) {
+            video.camera.fov -= 90.0 * delta_time;
+        }
+        if held_keys.contains(&Keycode::Down) {
+            video.camera.fov += 90.0 * delta_time;
         }
 
         if moving_square.transform.position.x > 7.5 {
