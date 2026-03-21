@@ -2,6 +2,8 @@ use glam::{Mat4, Vec3, vec3, vec4};
 use sdl3::{gpu::*, video::Window};
 use std::{error::Error, mem::offset_of};
 
+const MISC_BUFFER_SIZE: u32 = 1 << 20;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Transform {
@@ -36,10 +38,11 @@ struct IndexTriangle {
     c: u32,
 }
 
-pub struct Video {
+pub struct Video<'a> {
     pub camera: Camera,
     draw_queue: Vec<MiscData>,
     frame_index: usize,
+    depth_texture: Texture<'a>,
     vertex_buffer: Buffer,
     index_buffer: Buffer,
     misc_buffer: Buffer,
@@ -68,7 +71,7 @@ impl Camera {
     }
 }
 
-impl Video {
+impl Video<'_> {
     pub fn new(subsystem: sdl3::VideoSubsystem) -> Result<Self, Box<dyn Error>> {
         let window = subsystem.window("Hello, world", 1280, 720).build()?;
         let gpu = Device::new(ShaderFormat::SPIRV, true)?.with_window(&window)?;
@@ -80,6 +83,12 @@ impl Video {
             .with_vertex_shader(&shaders.vertex)
             .with_fragment_shader(&shaders.fragment)
             .with_primitive_type(PrimitiveType::TriangleList)
+            .with_depth_stencil_state(
+                DepthStencilState::new()
+                    .with_compare_op(CompareOp::Less)
+                    .with_enable_depth_test(true)
+                    .with_enable_depth_write(true),
+            )
             .with_vertex_input_state(
                 VertexInputState::new()
                     .with_vertex_buffer_descriptions(&[
@@ -113,8 +122,8 @@ impl Video {
                     ]),
             )
             .with_target_info(
-                GraphicsPipelineTargetInfo::new().with_color_target_descriptions(&[
-                    ColorTargetDescription::new()
+                GraphicsPipelineTargetInfo::new()
+                    .with_color_target_descriptions(&[ColorTargetDescription::new()
                         .with_format(TextureFormat::B8g8r8a8Unorm)
                         .with_blend_state(
                             ColorTargetBlendState::new()
@@ -125,27 +134,39 @@ impl Video {
                                 .with_dst_alpha_blendfactor(BlendFactor::OneMinusSrcAlpha)
                                 .with_alpha_blend_op(BlendOp::Add)
                                 .with_enable_blend(true),
-                        ),
-                ]),
+                        )])
+                    .with_depth_stencil_format(TextureFormat::D32Float)
+                    .with_has_depth_stencil_target(true),
             )
             .build()?;
 
         let misc_transfer_buffers = Box::new([
             gpu.create_transfer_buffer()
                 .with_usage(TransferBufferUsage::UPLOAD)
-                .with_size(1 << 20)
+                .with_size(MISC_BUFFER_SIZE)
                 .build()?,
             gpu.create_transfer_buffer()
                 .with_usage(TransferBufferUsage::UPLOAD)
-                .with_size(1 << 20)
+                .with_size(MISC_BUFFER_SIZE)
                 .build()?,
             gpu.create_transfer_buffer()
                 .with_usage(TransferBufferUsage::UPLOAD)
-                .with_size(1 << 20)
+                .with_size(MISC_BUFFER_SIZE)
                 .build()?,
         ]);
 
         let (vertex_buffer, index_buffer, misc_buffer) = Video::create_buffers(&gpu)?;
+
+        let depth_texture = gpu.create_texture(
+            TextureCreateInfo::new()
+                .with_type(TextureType::_2D)
+                .with_format(TextureFormat::D32Float)
+                .with_usage(TextureUsage::DEPTH_STENCIL_TARGET)
+                .with_width(1280)
+                .with_height(720)
+                .with_layer_count_or_depth(1)
+                .with_num_levels(1),
+        )?;
 
         Ok(Video {
             camera: Camera {
@@ -159,6 +180,7 @@ impl Video {
             },
             draw_queue: Vec::new(),
             frame_index: 0,
+            depth_texture,
             vertex_buffer,
             index_buffer,
             misc_buffer,
@@ -188,7 +210,7 @@ impl Video {
         let misc_buffer = gpu
             .create_buffer()
             .with_usage(BufferUsageFlags::VERTEX)
-            .with_size(1 << 20)
+            .with_size(MISC_BUFFER_SIZE)
             .build()?;
 
         let vertex_transfer_buffer = gpu
@@ -323,14 +345,21 @@ impl Video {
         };
 
         let fov_multiplier = 1.0 / (self.camera.fov.to_radians() / 2.0).tan();
+        let near = 0.1;
+        // let far = 100.0;
+
+        // let z_multiplier = far / (far - near);
+        // let z_adder = -far * near / (far - near);
+        let z_multiplier = 1.0;
+        let z_adder = -near;
 
         // turns view space into clip space
         // account for aspect ratio here
         let perspective_matrix = Mat4 {
             x_axis: vec4(fov_multiplier * 9.0 / 16.0, 0.0, 0.0, 0.0),
             y_axis: vec4(0.0, fov_multiplier, 0.0, 0.0),
-            z_axis: vec4(0.0, 0.0, 1.0, 1.0),
-            w_axis: vec4(0.0, 0.0, 0.0, 0.0),
+            z_axis: vec4(0.0, 0.0, z_multiplier, 1.0),
+            w_axis: vec4(0.0, 0.0, z_adder, 0.0),
         };
 
         cmd.push_vertex_uniform_data::<Mat4>(0, &(perspective_matrix * camera_matrix));
@@ -342,7 +371,15 @@ impl Video {
             .with_store_op(StoreOp::STORE)
             .with_clear_color(sdl3::pixels::Color::BLACK)];
 
-        let render = self.gpu.begin_render_pass(&cmd, &color_targets, None)?;
+        let depth_stencil_target = DepthStencilTargetInfo::new()
+            .with_texture(&mut self.depth_texture)
+            .with_clear_depth(1.0)
+            .with_load_op(LoadOp::CLEAR)
+            .with_store_op(StoreOp::DONT_CARE);
+
+        let render =
+            self.gpu
+                .begin_render_pass(&cmd, &color_targets, Some(&depth_stencil_target))?;
 
         render.bind_vertex_buffers(
             0,
@@ -361,6 +398,21 @@ impl Video {
         self.gpu.end_render_pass(render);
 
         cmd.submit()?;
+
+        let (width, height) = self.window.size();
+
+        if width != self.depth_texture.width() || height != self.depth_texture.height() {
+            self.depth_texture = self.gpu.create_texture(
+                TextureCreateInfo::new()
+                    .with_type(TextureType::_2D)
+                    .with_format(TextureFormat::D32Float)
+                    .with_usage(TextureUsage::DEPTH_STENCIL_TARGET)
+                    .with_width(width)
+                    .with_height(height)
+                    .with_layer_count_or_depth(1)
+                    .with_num_levels(1),
+            )?;
+        }
 
         self.frame_index += 1;
         self.draw_queue.clear();
