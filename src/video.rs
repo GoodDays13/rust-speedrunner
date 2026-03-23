@@ -199,107 +199,107 @@ impl Video<'_> {
 
     fn create_buffers(gpu: &Device) -> Result<(Buffer, Buffer, Buffer), sdl3::Error> {
         let vertices = [
-            // bottom face (normal -z)
+            // bottom face
             Vertex {
                 position: vec3(-0.5, -0.5, -0.5),
-                normal: vec3(0.0, 0.0, -1.0),
+                normal: vec3(-1.0, -1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, -0.5, -0.5),
-                normal: vec3(0.0, 0.0, -1.0),
+                normal: vec3(1.0, -1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(-0.5, 0.5, -0.5),
-                normal: vec3(0.0, 0.0, -1.0),
+                normal: vec3(-1.0, 1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, 0.5, -0.5),
-                normal: vec3(0.0, 0.0, -1.0),
+                normal: vec3(1.0, 1.0, -1.0).normalize(),
             },
-            // top face (normal +z)
+            // top face
             Vertex {
                 position: vec3(-0.5, -0.5, 0.5),
-                normal: vec3(0.0, 0.0, 1.0),
+                normal: vec3(-1.0, -1.0, 1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, -0.5, 0.5),
-                normal: vec3(0.0, 0.0, 1.0),
+                normal: vec3(1.0, -1.0, 1.0).normalize(),
             },
             Vertex {
                 position: vec3(-0.5, 0.5, 0.5),
-                normal: vec3(0.0, 0.0, 1.0),
+                normal: vec3(-1.0, 1.0, 1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, 0.5, 0.5),
-                normal: vec3(0.0, 0.0, 1.0),
+                normal: vec3(1.0, 1.0, 1.0).normalize(),
             },
-            // front face (normal -y)
+            // front face
             Vertex {
                 position: vec3(-0.5, -0.5, -0.5),
-                normal: vec3(0.0, -1.0, 0.0),
+                normal: vec3(-1.0, -1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, -0.5, -0.5),
-                normal: vec3(0.0, -1.0, 0.0),
+                normal: vec3(1.0, -1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(-0.5, -0.5, 0.5),
-                normal: vec3(0.0, -1.0, 0.0),
+                normal: vec3(-1.0, -1.0, 1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, -0.5, 0.5),
-                normal: vec3(0.0, -1.0, 0.0),
+                normal: vec3(1.0, -1.0, 1.0).normalize(),
             },
-            // back face (normal +y)
+            // back face
             Vertex {
                 position: vec3(-0.5, 0.5, -0.5),
-                normal: vec3(0.0, 1.0, 0.0),
+                normal: vec3(-1.0, 1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, 0.5, -0.5),
-                normal: vec3(0.0, 1.0, 0.0),
+                normal: vec3(1.0, 1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(-0.5, 0.5, 0.5),
-                normal: vec3(0.0, 1.0, 0.0),
+                normal: vec3(-1.0, 1.0, 1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, 0.5, 0.5),
-                normal: vec3(0.0, 1.0, 0.0),
+                normal: vec3(1.0, 1.0, 1.0).normalize(),
             },
-            // left face (normal -x)
+            // left face
             Vertex {
                 position: vec3(-0.5, -0.5, -0.5),
-                normal: vec3(-1.0, 0.0, 0.0),
+                normal: vec3(-1.0, -1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(-0.5, 0.5, -0.5),
-                normal: vec3(-1.0, 0.0, 0.0),
+                normal: vec3(-1.0, 1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(-0.5, -0.5, 0.5),
-                normal: vec3(-1.0, 0.0, 0.0),
+                normal: vec3(-1.0, -1.0, 1.0).normalize(),
             },
             Vertex {
                 position: vec3(-0.5, 0.5, 0.5),
-                normal: vec3(-1.0, 0.0, 0.0),
+                normal: vec3(-1.0, 1.0, 1.0).normalize(),
             },
-            // right face (normal +x)
+            // right face
             Vertex {
                 position: vec3(0.5, -0.5, -0.5),
-                normal: vec3(1.0, 0.0, 0.0),
+                normal: vec3(1.0, -1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, 0.5, -0.5),
-                normal: vec3(1.0, 0.0, 0.0),
+                normal: vec3(1.0, 1.0, -1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, -0.5, 0.5),
-                normal: vec3(1.0, 0.0, 0.0),
+                normal: vec3(1.0, -1.0, 1.0).normalize(),
             },
             Vertex {
                 position: vec3(0.5, 0.5, 0.5),
-                normal: vec3(1.0, 0.0, 0.0),
+                normal: vec3(1.0, 1.0, 1.0).normalize(),
             },
         ];
 
@@ -474,7 +474,7 @@ impl Video<'_> {
         };
 
         cmd.push_vertex_uniform_data(0, &(perspective_matrix * camera_matrix));
-        cmd.push_fragment_uniform_data(0, &vec3(0.0, 0.0, -1.0));
+        cmd.push_fragment_uniform_data(0, &vec3(0.0, 0.0, -1.0).normalize());
 
         let swapchain = cmd.wait_and_acquire_swapchain_texture(&self.window)?;
         let color_targets = [ColorTargetInfo::default()
