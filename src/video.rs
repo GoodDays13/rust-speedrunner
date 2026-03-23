@@ -28,6 +28,7 @@ pub struct MiscData {
 #[derive(Clone, Copy)]
 struct Vertex {
     position: Vec3,
+    normal: Vec3,
 }
 
 #[repr(C)]
@@ -108,14 +109,19 @@ impl Video<'_> {
                             .with_buffer_slot(0)
                             .with_format(VertexElementFormat::Float3)
                             .with_offset(0),
-                        // misc instance buffer
                         VertexAttribute::new()
                             .with_location(1)
+                            .with_buffer_slot(0)
+                            .with_format(VertexElementFormat::Float3)
+                            .with_offset(offset_of!(Vertex, normal) as u32),
+                        // misc instance buffer
+                        VertexAttribute::new()
+                            .with_location(2)
                             .with_buffer_slot(1)
                             .with_format(VertexElementFormat::Float3)
                             .with_offset(offset_of!(MiscData, transform.position) as u32),
                         VertexAttribute::new()
-                            .with_location(2)
+                            .with_location(3)
                             .with_buffer_slot(1)
                             .with_format(VertexElementFormat::Float3)
                             .with_offset(offset_of!(MiscData, transform.scale) as u32),
@@ -192,8 +198,158 @@ impl Video<'_> {
     }
 
     fn create_buffers(gpu: &Device) -> Result<(Buffer, Buffer, Buffer), sdl3::Error> {
-        let vertex_size = size_of::<Vertex>() as u32 * 8;
-        let index_size = size_of::<IndexTriangle>() as u32 * 2 * 6;
+        let vertices = [
+            // bottom face (normal -z)
+            Vertex {
+                position: vec3(-0.5, -0.5, -0.5),
+                normal: vec3(0.0, 0.0, -1.0),
+            },
+            Vertex {
+                position: vec3(0.5, -0.5, -0.5),
+                normal: vec3(0.0, 0.0, -1.0),
+            },
+            Vertex {
+                position: vec3(-0.5, 0.5, -0.5),
+                normal: vec3(0.0, 0.0, -1.0),
+            },
+            Vertex {
+                position: vec3(0.5, 0.5, -0.5),
+                normal: vec3(0.0, 0.0, -1.0),
+            },
+            // top face (normal +z)
+            Vertex {
+                position: vec3(-0.5, -0.5, 0.5),
+                normal: vec3(0.0, 0.0, 1.0),
+            },
+            Vertex {
+                position: vec3(0.5, -0.5, 0.5),
+                normal: vec3(0.0, 0.0, 1.0),
+            },
+            Vertex {
+                position: vec3(-0.5, 0.5, 0.5),
+                normal: vec3(0.0, 0.0, 1.0),
+            },
+            Vertex {
+                position: vec3(0.5, 0.5, 0.5),
+                normal: vec3(0.0, 0.0, 1.0),
+            },
+            // front face (normal -y)
+            Vertex {
+                position: vec3(-0.5, -0.5, -0.5),
+                normal: vec3(0.0, -1.0, 0.0),
+            },
+            Vertex {
+                position: vec3(0.5, -0.5, -0.5),
+                normal: vec3(0.0, -1.0, 0.0),
+            },
+            Vertex {
+                position: vec3(-0.5, -0.5, 0.5),
+                normal: vec3(0.0, -1.0, 0.0),
+            },
+            Vertex {
+                position: vec3(0.5, -0.5, 0.5),
+                normal: vec3(0.0, -1.0, 0.0),
+            },
+            // back face (normal +y)
+            Vertex {
+                position: vec3(-0.5, 0.5, -0.5),
+                normal: vec3(0.0, 1.0, 0.0),
+            },
+            Vertex {
+                position: vec3(0.5, 0.5, -0.5),
+                normal: vec3(0.0, 1.0, 0.0),
+            },
+            Vertex {
+                position: vec3(-0.5, 0.5, 0.5),
+                normal: vec3(0.0, 1.0, 0.0),
+            },
+            Vertex {
+                position: vec3(0.5, 0.5, 0.5),
+                normal: vec3(0.0, 1.0, 0.0),
+            },
+            // left face (normal -x)
+            Vertex {
+                position: vec3(-0.5, -0.5, -0.5),
+                normal: vec3(-1.0, 0.0, 0.0),
+            },
+            Vertex {
+                position: vec3(-0.5, 0.5, -0.5),
+                normal: vec3(-1.0, 0.0, 0.0),
+            },
+            Vertex {
+                position: vec3(-0.5, -0.5, 0.5),
+                normal: vec3(-1.0, 0.0, 0.0),
+            },
+            Vertex {
+                position: vec3(-0.5, 0.5, 0.5),
+                normal: vec3(-1.0, 0.0, 0.0),
+            },
+            // right face (normal +x)
+            Vertex {
+                position: vec3(0.5, -0.5, -0.5),
+                normal: vec3(1.0, 0.0, 0.0),
+            },
+            Vertex {
+                position: vec3(0.5, 0.5, -0.5),
+                normal: vec3(1.0, 0.0, 0.0),
+            },
+            Vertex {
+                position: vec3(0.5, -0.5, 0.5),
+                normal: vec3(1.0, 0.0, 0.0),
+            },
+            Vertex {
+                position: vec3(0.5, 0.5, 0.5),
+                normal: vec3(1.0, 0.0, 0.0),
+            },
+        ];
+
+        let indices = [
+            // bottom
+            IndexTriangle { a: 0, b: 1, c: 2 },
+            IndexTriangle { a: 1, b: 3, c: 2 },
+            // top
+            IndexTriangle { a: 4, b: 5, c: 6 },
+            IndexTriangle { a: 5, b: 7, c: 6 },
+            // front
+            IndexTriangle { a: 8, b: 9, c: 10 },
+            IndexTriangle { a: 9, b: 11, c: 10 },
+            // back
+            IndexTriangle {
+                a: 12,
+                b: 13,
+                c: 14,
+            },
+            IndexTriangle {
+                a: 13,
+                b: 15,
+                c: 14,
+            },
+            // left
+            IndexTriangle {
+                a: 16,
+                b: 17,
+                c: 18,
+            },
+            IndexTriangle {
+                a: 17,
+                b: 19,
+                c: 18,
+            },
+            // right
+            IndexTriangle {
+                a: 20,
+                b: 21,
+                c: 22,
+            },
+            IndexTriangle {
+                a: 21,
+                b: 23,
+                c: 22,
+            },
+        ];
+
+        let vertex_size = size_of::<Vertex>() as u32 * vertices.len() as u32;
+        let index_size = size_of::<IndexTriangle>() as u32 * indices.len() as u32;
 
         let vertex_buffer = gpu
             .create_buffer()
@@ -225,56 +381,11 @@ impl Video<'_> {
             .build()?;
 
         let mut map = vertex_transfer_buffer.map::<Vertex>(gpu, false);
-        let data = map.mem_mut();
-
-        data[0] = Vertex {
-            position: vec3(-0.5, -0.5, -0.5),
-        };
-        data[1] = Vertex {
-            position: vec3(0.5, -0.5, -0.5),
-        };
-        data[2] = Vertex {
-            position: vec3(-0.5, 0.5, -0.5),
-        };
-        data[3] = Vertex {
-            position: vec3(0.5, 0.5, -0.5),
-        };
-        data[4] = Vertex {
-            position: vec3(-0.5, -0.5, 0.5),
-        };
-        data[5] = Vertex {
-            position: vec3(0.5, -0.5, 0.5),
-        };
-        data[6] = Vertex {
-            position: vec3(-0.5, 0.5, 0.5),
-        };
-        data[7] = Vertex {
-            position: vec3(0.5, 0.5, 0.5),
-        };
-
+        map.mem_mut()[..vertices.len()].copy_from_slice(&vertices);
         map.unmap();
 
         let mut map = index_transfer_buffer.map::<IndexTriangle>(gpu, false);
-        let data = map.mem_mut();
-        // bottom 0 1 2 3
-        data[0] = IndexTriangle { a: 0, b: 1, c: 2 };
-        data[1] = IndexTriangle { a: 1, b: 2, c: 3 };
-        // top 4 5 6 7
-        data[2] = IndexTriangle { a: 4, b: 5, c: 6 };
-        data[3] = IndexTriangle { a: 5, b: 6, c: 7 };
-        // front 0 1 4 5
-        data[4] = IndexTriangle { a: 0, b: 1, c: 4 };
-        data[5] = IndexTriangle { a: 1, b: 4, c: 5 };
-        // back 3 2 7 6
-        data[6] = IndexTriangle { a: 3, b: 2, c: 7 };
-        data[7] = IndexTriangle { a: 2, b: 7, c: 6 };
-        // left 2 0 6 4
-        data[8] = IndexTriangle { a: 2, b: 0, c: 6 };
-        data[9] = IndexTriangle { a: 0, b: 6, c: 4 };
-        // right 1 3 5 7
-        data[10] = IndexTriangle { a: 1, b: 3, c: 5 };
-        data[11] = IndexTriangle { a: 3, b: 5, c: 7 };
-
+        map.mem_mut()[..indices.len()].copy_from_slice(&indices);
         map.unmap();
 
         let cmd = gpu.acquire_command_buffer()?;
@@ -362,7 +473,8 @@ impl Video<'_> {
             w_axis: vec4(0.0, 0.0, z_adder, 0.0),
         };
 
-        cmd.push_vertex_uniform_data::<Mat4>(0, &(perspective_matrix * camera_matrix));
+        cmd.push_vertex_uniform_data(0, &(perspective_matrix * camera_matrix));
+        cmd.push_fragment_uniform_data(0, &vec3(0.0, 0.0, -1.0));
 
         let swapchain = cmd.wait_and_acquire_swapchain_texture(&self.window)?;
         let color_targets = [ColorTargetInfo::default()
@@ -452,6 +564,7 @@ impl Shaders {
                 include_bytes!("../shaders/fragment.frag.spv"),
                 ShaderStage::Fragment,
             )
+            .with_uniform_buffers(1)
             .build()?;
 
         Ok(Shaders { vertex, fragment })
